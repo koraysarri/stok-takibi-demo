@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stok Takip & Sipariş Fişi</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        /* Dokunmatik ekranlar için yumuşak kaydırma çubuğu */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* Termal Fiş Yazıcı (80mm) Yazdırma Ayarları */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #receipt-print-area, #receipt-print-area * {
+                visibility: visible;
+            }
+            #receipt-print-area {
+                position: fixed;
+                left: 0;
+                top: 0;
+                width: 80mm;
+                margin: 0;
+                padding: 4mm;
+                background: white;
+                box-shadow: none !important;
+                border: none !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 h-screen flex flex-col overflow-hidden">
+
+    <!-- Üst Navigasyon / Sekme Menüsü -->
+    <header class="bg-slate-900 text-white shadow-md z-20 no-print shrink-0">
+        <div class="max-w-[1600px] mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- Logo ve İşletme Adı -->
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-xl bg-emerald-500 flex items-center justify-center shadow-inner">
+                    <i data-lucide="package-check" class="w-6 h-6 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold leading-tight tracking-tight" id="header-store-name">Örnek Ticaret POS</h1>
+                    <p class="text-xs text-slate-400">Stok Takip & Sipariş Fişi</p>
+                </div>
+            </div>
+
+            <!-- Büyük Dokunmatik Sekme Butonları -->
+            <nav class="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
+                <button onclick="switchTab('pos')" id="tab-pos"
+                    class="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm sm:text-base transition-all bg-emerald-600 text-white shadow-sm">
+                    <i data-lucide="shopping-cart" class="w-5 h-5"></i>
+                    <span>Sipariş & Fiş</span>
+                </button>
+                <button onclick="switchTab('invoice')" id="tab-invoice"
+                    class="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm sm:text-base transition-all bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white">
+                    <i data-lucide="file-plus-2" class="w-5 h-5"></i>
+                    <span>Fatura / Stok Girişi</span>
+                </button>
+                <button onclick="switchTab('stock')" id="tab-stock"
+                    class="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm sm:text-base transition-all bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white">
+                    <i data-lucide="boxes" class="w-5 h-5"></i>
+                    <span>Stok & Geçmiş</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Bildirim Mesajı (Toast - alert yerine) -->
+    <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 z-50 hidden no-print transition-all duration-300">
+        <div id="toast-content" class="flex items-center gap-3 px-6 py-3.5 rounded-2xl shadow-xl font-semibold text-white bg-slate-900">
+            <i id="toast-icon" data-lucide="check-circle" class="w-5 h-5 text-emerald-400"></i>
+            <span id="toast-message">İşlem başarılı</span>
+        </div>
+    </div>
+
+    <!-- Ana İçerik Alanı -->
+    <main class="flex-1 overflow-hidden relative max-w-[1600px] w-full mx-auto no-print">
+
+        <!-- ==========================================
+             SEKME 1: SİPARİŞ & FİŞ (VARSAYILAN EKRAN)
+             ========================================== -->
+        <section id="view-pos" class="h-full flex flex-col lg:flex-row">
+            <!-- Sol: Ürünler Grid -->
+            <div class="flex-1 flex flex-col h-full overflow-hidden p-3 sm:p-5">
+                <!-- Kategori Filtreleri -->
+                <div class="flex items-center justify-between gap-3 mb-4 shrink-0 flex-wrap">
+                    <div class="flex items-center gap-2 overflow-x-auto pb-1" id="pos-categories">
+                        <!-- JS ile doldurulacak -->
+                    </div>
+                    <div class="relative w-full sm:w-64">
+                        <i data-lucide="search" class="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="pos-search" oninput="renderPosProducts()" placeholder="Ürün ara..."
+                            class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base">
+                    </div>
+                </div>
+
+                <!-- Büyük Dokunmatik Ürün Kartları -->
+                <div id="pos-products-grid" class="flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4 content-start pb-6">
+                    <!-- JS ile doldurulacak -->
+                </div>
+            </div>
+
+            <!-- Sağ: Aktif Sipariş Sepeti -->
+            <aside class="w-full lg:w-[400px] xl:w-[440px] bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[48vh] lg:h-full shadow-lg shrink-0">
+                <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="receipt" class="w-5 h-5 text-emerald-600"></i>
+                        <h2 class="text-lg font-bold text-slate-800">Aktif Sipariş</h2>
+                    </div>
+                    <button onclick="clearCart()" class="text-sm font-semibold text-rose-600 hover:text-rose-700 px-3 py-1.5 rounded-lg hover:bg-rose-50 transition">
+                        Temizle
+                    </button>
+                </div>
+
+                <!-- Sepet Ürün Listesi -->
+                <div id="cart-items" class="flex-1 overflow-y-auto p-3 space-y-2.5 bg-slate-50/50">
+                    <!-- JS ile doldurulacak -->
+                </div>
+
+                <!-- Sepet Özet ve Tamamla Butonu -->
+                <div class="p-4 sm:p-5 border-t border-slate-200 bg-white shrink-0 space-y-3">
+                    <div class="flex items-center justify-between text-slate-600 text-base">
+                        <span>Toplam Adet:</span>
+                        <span id="cart-total-qty" class="font-bold text-slate-900 text-lg">0 Adet</span>
+                    </div>
+                    <div class="flex items-center justify-between items-baseline">
+                        <span class="text-lg font-semibold text-slate-700">Genel Toplam:</span>
+                        <span id="cart-total-price" class="text-3xl font-extrabold text-emerald-600">0,00 ₺</span>
+                    </div>
+                    <button onclick="completeOrder()" id="btn-complete-order"
+                        class="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-bold text-lg shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                        <i data-lucide="printer" class="w-6 h-6"></i>
+                        <span>Siparişi Tamamla & Fiş Yazdır</span>
+                    </button>
+                </div>
+            </aside>
+        </section>
+
+        <!-- ==========================================
+             SEKME 2: FATURA / STOK GİRİŞİ
+             ========================================== -->
+        <section id="view-invoice" class="h-full overflow-y-auto p-4 sm:p-6 hidden">
+            <div class="max-w-5xl mx-auto space-y-6 pb-10">
+                <!-- Fatura Giriş Form Kartı -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="px-6 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5">
+                            <i data-lucide="file-text" class="w-6 h-6 text-emerald-400"></i>
+                            <h2 class="text-xl font-bold">Alış Faturası & Stok Girişi</h2>
+                        </div>
+                        <!-- Mevcut Ürün / Yeni Ürün Seçici -->
+                        <div class="flex bg-slate-800 p-1 rounded-xl">
+                            <button type="button" onclick="setInvoiceMode('existing')" id="mode-existing"
+                                class="px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 text-white transition">
+                                Mevcut Ürüne Ekle
+                            </button>
+                            <button type="button" onclick="setInvoiceMode('new')" id="mode-new"
+                                class="px-4 py-2 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition">
+                                + Yeni Ürün Ekle
+                            </button>
+                        </div>
+                    </div>
+
+                    <form id="invoice-form" onsubmit="handleInvoiceSubmit(event)" class="p-6 space-y-5">
+                        <!-- Fatura Üst Bilgileri -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-4 border-b border-slate-200">
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Fatura No</label>
+                                <input type="text" id="inv-no" required placeholder="Örn: FTR-2026-001"
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Tedarikçi Adı</label>
+                                <input type="text" id="inv-supplier" required placeholder="Örn: ABC Toptan Gıda"
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Fatura Tarihi</label>
+                                <input type="date" id="inv-date" required
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base">
+                            </div>
+                        </div>
+
+                        <!-- Mevcut Ürün Seçimi -->
+                        <div id="inv-existing-fields" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div class="sm:col-span-3">
+                                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Ürün Seçin</label>
+                                <select id="inv-product-select"
+                                    class="w-full px-4 py-3.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base font-medium">
+                                    <!-- JS ile doldurulacak -->
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Yeni Ürün Tanımlama -->
+                        <div id="inv-new-fields" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Yeni Ürün Adı</label>
+                                <input type="text" id="new-prod-name" placeholder="Örn: Karışık Tost"
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Kategori</label>
+                                <input type="text" id="new-prod-category" placeholder="Örn: Yiyecek"
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Satış Fiyatı (₺)</label>
+                                <input type="number" step="0.01" min="0" id="new-prod-sale-price" placeholder="0.00"
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base">
+                            </div>
+                        </div>
+
+                        <!-- Ortak Adet ve Alış Fiyatı -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Gelen Adet (Stok Artışı)</label>
+                                <input type="number" min="1" id="inv-qty" required placeholder="Örn: 20"
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-lg font-bold">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-700 mb-1.5">Birim Alış Fiyatı (₺)</label>
+                                <input type="number" step="0.01" min="0" id="inv-cost" required placeholder="Örn: 45.00"
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-lg font-bold">
+                            </div>
+                        </div>
+
+                        <div class="pt-2">
+                            <button type="submit"
+                                class="w-full sm:w-auto px-8 py-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-bold text-lg shadow-md flex items-center justify-center gap-2 transition">
+                                <i data-lucide="save" class="w-5 h-5"></i>
+                                <span>Faturayı Kaydet & Stoğu Güncelle</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Son Fatura Girişleri Tablosu -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                        <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="history" class="w-5 h-5 text-slate-600"></i>
+                            Son Fatura Girişleri
+                        </h3>
+                        <span id="invoice-count-badge" class="px-3 py-1 rounded-full bg-slate-200 text-slate-700 text-xs font-bold">0 Kayıt</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600 text-sm uppercase tracking-wider">
+                                    <th class="px-5 py-3.5 font-semibold">Tarih</th>
+                                    <th class="px-5 py-3.5 font-semibold">Fatura No</th>
+                                    <th class="px-5 py-3.5 font-semibold">Tedarikçi</th>
+                                    <th class="px-5 py-3.5 font-semibold">Ürün</th>
+                                    <th class="px-5 py-3.5 font-semibold text-right">Adet</th>
+                                    <th class="px-5 py-3.5 font-semibold text-right">Birim Alış</th>
+                                </tr>
+                            </thead>
+                            <tbody id="invoice-history-tbody" class="divide-y divide-slate-200 text-base">
+                                <!-- JS ile doldurulacak -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             SEKME 3: STOK DURUMU & GEÇMİŞ
+             ========================================== -->
+        <section id="view-stock" class="h-full overflow-y-auto p-4 sm:p-6 hidden">
+            <div class="max-w-6xl mx-auto space-y-6 pb-10">
+                <!-- Özet Kartlar -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                            <i data-lucide="package" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm text-slate-500 font-medium">Toplam Ürün Çeşidi</p>
+                            <p id="stat-total-products" class="text-2xl font-extrabold text-slate-900">0</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-xl bg-rose-100 flex items-center justify-center text-rose-600">
+                            <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm text-slate-500 font-medium">Kritik Stok (5 ve Altı)</p>
+                            <p id="stat-critical-products" class="text-2xl font-extrabold text-rose-600">0</p>
+                        </div>
+                    </div>
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-600">
+                            <i data-lucide="check-square" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm text-slate-500 font-medium">Tamamlanan Sipariş</p>
+                            <p id="stat-total-orders" class="text-2xl font-extrabold text-emerald-600">0</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Anlık Stok Tablosu -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+                        <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="layers" class="w-5 h-5 text-emerald-600"></i>
+                            Anlık Stok Durumu
+                        </h3>
+                        <div class="relative w-full sm:w-72">
+                            <i data-lucide="search" class="w-5 h-5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="stock-search" oninput="renderStockTable()" placeholder="Stokta ürün ara..."
+                                class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-base">
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600 text-sm uppercase tracking-wider">
+                                    <th class="px-5 py-3.5 font-semibold">Ürün Adı</th>
+                                    <th class="px-5 py-3.5 font-semibold">Kategori</th>
+                                    <th class="px-5 py-3.5 font-semibold text-right">Satış Fiyatı</th>
+                                    <th class="px-5 py-3.5 font-semibold text-center">Kalan Stok</th>
+                                    <th class="px-5 py-3.5 font-semibold text-center">Durum</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stock-table-tbody" class="divide-y divide-slate-200 text-base">
+                                <!-- JS ile doldurulacak -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Tamamlanan Siparişler Listesi -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                        <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="clipboard-list" class="w-5 h-5 text-slate-700"></i>
+                            Tamamlanan Siparişler (Geçmiş Fişler)
+                        </h3>
+                        <button onclick="resetDemoData()" class="text-xs font-semibold text-slate-500 hover:text-rose-600 underline px-2 py-1">
+                            Demo Verilerini Sıfırla
+                        </button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-100 text-slate-600 text-sm uppercase tracking-wider">
+                                    <th class="px-5 py-3.5 font-semibold">Fiş No</th>
+                                    <th class="px-5 py-3.5 font-semibold">Tarih / Saat</th>
+                                    <th class="px-5 py-3.5 font-semibold">Ürünler</th>
+                                    <th class="px-5 py-3.5 font-semibold text-right">Toplam Tutar</th>
+                                    <th class="px-5 py-3.5 font-semibold text-right">İşlem</th>
+                                </tr>
+                            </thead>
+                            <tbody id="orders-history-tbody" class="divide-y divide-slate-200 text-base">
+                                <!-- JS ile doldurulacak -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- ==========================================
+         TERMAL FİŞ (80mm) ÖNİZLEME & YAZDIRMA MODAL
+         ========================================== -->
+    <div id="receipt-modal" class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden flex flex-col max-h-[90vh]">
+            <!-- Fiş Önizleme Alanı (Sadece burası yazdırılır) -->
+            <div class="overflow-y-auto p-6 bg-slate-100 flex justify-center">
+                <div id="receipt-print-area" class="bg-white w-full max-w-[300px] p-5 shadow-md border border-slate-200 font-mono text-slate-900 text-sm leading-snug">
+                    <div class="text-center border-b-2 border-dashed border-slate-400 pb-3 mb-3">
+                        <h3 class="text-lg font-bold tracking-wider uppercase" id="rec-store-name">ÖRNEK TİCARET</h3>
+                        <p class="text-xs text-slate-600 mt-1">Sipariş Bilgi Fişi</p>
+                        <p class="text-xs text-slate-500">Adana / Türkiye</p>
+                    </div>
+                    <div class="text-xs space-y-1 border-b border-dashed border-slate-400 pb-3 mb-3">
+                        <div class="flex justify-between">
+                            <span>Fiş No:</span>
+                            <span id="rec-no" class="font-bold">#00001</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Tarih:</span>
+                            <span id="rec-date">01.01.2026 12:00</span>
+                        </div>
+                    </div>
+                    <table class="w-full text-xs mb-3">
+                        <thead>
+                            <tr class="border-b border-slate-300">
+                                <th class="text-left pb-1">Ürün</th>
+                                <th class="text-center pb-1">Ad.</th>
+                                <th class="text-right pb-1">Tutar</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rec-items" class="divide-y divide-dotted divide-slate-300">
+                            <!-- JS ile doldurulacak -->
+                        </tbody>
+                    </table>
+                    <div class="border-t-2 border-dashed border-slate-400 pt-2 mt-2">
+                        <div class="flex justify-between text-xs mb-1">
+                            <span>Toplam Adet:</span>
+                            <span id="rec-total-qty">0</span>
+                        </div>
+                        <div class="flex justify-between text-base font-bold">
+                            <span>TOPLAM:</span>
+                            <span id="rec-total-price">0,00 ₺</span>
+                        </div>
+                    </div>
+                    <div class="text-center text-xs text-slate-500 mt-5 pt-3 border-t border-dashed border-slate-300">
+                        <p>Bizi tercih ettiğiniz için</p>
+                        <p>teşekkür ederiz.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Butonları (Yazdırılmaz) -->
+            <div class="p-4 bg-white border-t border-slate-200 flex gap-3 no-print">
+                <button onclick="closeReceiptModal()"
+                    class="flex-1 py-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-base transition">
+                    Kapat
+                </button>
+                <button onclick="window.print()"
+                    class="flex-1 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base flex items-center justify-center gap-2 shadow-md transition">
+                    <i data-lucide="printer" class="w-5 h-5"></i>
+                    <span>Yazdır</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Başlangıç Demo Verileri
+        const DEFAULT_PRODUCTS = [
+            { id: 'p1', name: 'Türk Kahvesi', category: 'İçecek', price: 60.00, stock: 24 },
+            { id: 'p2', name: 'Çay (Bardak)', category: 'İçecek', price: 20.00, stock: 50 },
+            { id: 'p3', name: 'Su 0.5L', category: 'İçecek', price: 15.00, stock: 4 },
+            { id: 'p4', name: 'Kaşarlı Tost', category: 'Yiyecek', price: 110.00, stock: 12 },
+            { id: 'p5', name: 'Sandviç', category: 'Yiyecek', price: 135.00, stock: 3 },
+            { id: 'p6', name: 'Limonata', category: 'İçecek', price: 75.00, stock: 15 }
+        ];
+
+        // Uygulama State'i
+        let state = {
+            products: [],
+            cart: [],
+            orders: [],
+            invoices: [],
+            selectedCategory: 'Tümü',
+            invoiceMode: 'existing',
+            storeName: 'Örnek Ticaret POS'
+        };
+
+        // Verileri localStorage'dan yükle
+        function loadData() {
+            const savedProducts = localStorage.getItem('stokpos_products');
+            const savedOrders = localStorage.getItem('stokpos_orders');
+            const savedInvoices = localStorage.getItem('stokpos_invoices');
+
+            state.products = savedProducts ? JSON.parse(savedProducts) : JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
+            state.orders = savedOrders ? JSON.parse(savedOrders) : [];
+            state.invoices = savedInvoices ? JSON.parse(savedInvoices) : [];
+        }
+
+        // Verileri localStorage'a kaydet
+        function saveData() {
+            localStorage.setItem('stokpos_products', JSON.stringify(state.products));
+            localStorage.setItem('stokpos_orders', JSON.stringify(state.orders));
+            localStorage.setItem('stokpos_invoices', JSON.stringify(state.invoices));
+        }
+
+        // Demo verilerini sıfırla
+        function resetDemoData() {
+            state.products = JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
+            state.cart = [];
+            state.orders = [];
+            state.invoices = [];
+            saveData();
+            refreshAllViews();
+            showToast('Tüm demo verileri başlangıç durumuna sıfırlandı.');
+        }
+
+        // Para Formatlama
+        function formatMoney(amount) {
+            return Number(amount).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
+        }
+
+        // Bildirim Gösterme (Toast)
+        let toastTimer = null;
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            const content = document.getElementById('toast-content');
+            const icon = document.getElementById('toast-icon');
+            const msg = document.getElementById('toast-message');
+
+            msg.textContent = message;
+            if (type === 'error') {
+                content.className = 'flex items-center gap-3 px-6 py-3.5 rounded-2xl shadow-xl font-semibold text-white bg-rose-600';
+                icon.setAttribute('data-lucide', 'alert-circle');
+                icon.className = 'w-5 h-5 text-white';
+            } else {
+                content.className = 'flex items-center gap-3 px-6 py-3.5 rounded-2xl shadow-xl font-semibold text-white bg-slate-900';
+                icon.setAttribute('data-lucide', 'check-circle');
+                icon.className = 'w-5 h-5 text-emerald-400';
+            }
+            lucide.createIcons();
+            toast.classList.remove('hidden');
+
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 2800);
+        }
+
+        // Sekme Değiştirme
+        function switchTab(tab) {
+            ['pos', 'invoice', 'stock'].forEach(t => {
+                document.getElementById(`view-${t}`).classList.add('hidden');
+                const btn = document.getElementById(`tab-${t}`);
+                btn.className = 'flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm sm:text-base transition-all bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white';
+            });
+
+            document.getElementById(`view-${tab}`).classList.remove('hidden');
+            const activeBtn = document.getElementById(`tab-${tab}`);
+            activeBtn.className = 'flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm sm:text-base transition-all bg-emerald-600 text-white shadow-sm';
+
+            refreshAllViews();
+        }
+
+        // Tüm Ekranları Güncelle
+        function refreshAllViews() {
+            renderPosCategories();
+            renderPosProducts();
+            renderCart();
+            renderInvoiceProductSelect();
+            renderInvoiceHistory();
+            renderStockTable();
+            renderOrdersHistory();
+            updateStats();
+            lucide.createIcons();
+        }
+
+        // ==========================================
+        // 1. SİPARİŞ & FİŞ FONKSİYONLARI
+        // ==========================================
+        function renderPosCategories() {
+            const container = document.getElementById('pos-categories');
+            const categories = ['Tümü', ...new Set(state.products.map(p => p.category))];
+
+            container.innerHTML = categories.map(cat => {
+                const isActive = state.selectedCategory === cat;
+                const cls = isActive
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50';
+                return `<button onclick="selectCategory('${cat}')" class="px-5 py-2.5 rounded-xl font-semibold text-sm sm:text-base whitespace-nowrap transition ${cls}">${cat}</button>`;
+            }).join('');
+        }
+
+        function selectCategory(cat) {
+            state.selectedCategory = cat;
+            renderPosCategories();
+            renderPosProducts();
+        }
+
+        function renderPosProducts() {
+            const grid = document.getElementById('pos-products-grid');
+            const query = document.getElementById('pos-search').value.trim().toLocaleLowerCase('tr-TR');
+
+            const filtered = state.products.filter(p => {
+                const matchCat = state.selectedCategory === 'Tümü' || p.category === state.selectedCategory;
+                const matchSearch = p.name.toLocaleLowerCase('tr-TR').includes(query);
+                return matchCat && matchSearch;
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-400 font-medium text-lg">Ürün bulunamadı.</div>`;
+                return;
+            }
+
+            grid.innerHTML = filtered.map(p => {
+                const outOfStock = p.stock <= 0;
+                const lowStock = p.stock > 0 && p.stock <= 5;
+                const badgeClass = outOfStock
+                    ? 'bg-slate-200 text-slate-600'
+                    : (lowStock ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700');
+
+                return `
+                    <button onclick="addToCart('${p.id}')" ${outOfStock ? 'disabled' : ''}
+                        class="group text-left bg-white rounded-2xl p-4 border-2 ${outOfStock ? 'border-slate-200 opacity-60 cursor-not-allowed' : 'border-slate-200 hover:border-emerald-500 active:scale-[0.97] shadow-sm hover:shadow-md'} transition-all flex flex-col justify-between min-h-[140px]">
+                        <div>
+                            <div class="flex items-start justify-between gap-2 mb-2">
+                                <span class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600">${p.category}</span>
+                                <span class="text-xs font-bold px-2.5 py-1 rounded-lg ${badgeClass}">Stok: ${p.stock}</span>
+                            </div>
+                            <h3 class="text-lg font-bold text-slate-900 leading-snug group-hover:text-emerald-700 transition">${p.name}</h3>
+                        </div>
+                        <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
+                            <span class="text-xl font-extrabold text-slate-900">${formatMoney(p.price)}</span>
+                            <span class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition">
+                                <i data-lucide="plus" class="w-5 h-5"></i>
+                            </span>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function addToCart(productId) {
+            const product = state.products.find(p => p.id === productId);
+            if (!product || product.stock <= 0) {
+                showToast('Bu ürünün stoğu tükenmiş!', 'error');
+                return;
+            }
+
+            const existing = state.cart.find(item => item.id === productId);
+            if (existing) {
+                if (existing.qty >= product.stock) {
+                    showToast(`Maksimum stok adedine ulaştınız (${product.stock}).`, 'error');
+                    return;
+                }
+                existing.qty += 1;
+            } else {
+                state.cart.push({
+                    id: product.id,
+                    name: product.name,
+                    price: product.price,
+                    qty: 1
+                });
+            }
+            renderCart();
+        }
+
+        function updateCartQty(productId, delta) {
+            const item = state.cart.find(i => i.id === productId);
+            const product = state.products.find(p => p.id === productId);
+            if (!item || !product) return;
+
+            const newQty = item.qty + delta;
+            if (newQty <= 0) {
+                removeFromCart(productId);
+                return;
+            }
+            if (newQty > product.stock) {
+                showToast(`Stokta sadece ${product.stock} adet var!`, 'error');
+                return;
+            }
+            item.qty = newQty;
+            renderCart();
+        }
+
+        function removeFromCart(productId) {
+            state.cart = state.cart.filter(i => i.id !== productId);
+            renderCart();
+        }
+
+        function clearCart() {
+            state.cart = [];
+            renderCart();
+        }
+
+        function renderCart() {
+            const container = document.getElementById('cart-items');
+            const totalQtyEl = document.getElementById('cart-total-qty');
+            const totalPriceEl = document.getElementById('cart-total-price');
+            const completeBtn = document.getElementById('btn-complete-order');
+
+            if (state.cart.length === 0) {
+                container.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-slate-400 py-10">
+                        <i data-lucide="shopping-basket" class="w-12 h-12 mb-2 opacity-40"></i>
+                        <p class="font-medium">Sepet boş</p>
+                        <p class="text-sm">Ürün eklemek için kartlara dokunun</p>
+                    </div>
+                `;
+                totalQtyEl.textContent = '0 Adet';
+                totalPriceEl.textContent = '0,00 ₺';
+                completeBtn.disabled = true;
+                lucide.createIcons();
+                return;
+            }
+
+            let totalQty = 0;
+            let totalPrice = 0;
+
+            container.innerHTML = state.cart.map(item => {
+                const subTotal = item.price * item.qty;
+                totalQty += item.qty;
+                totalPrice += subTotal;
+                return `
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                            <p class="font-bold text-slate-900 truncate text-base">${item.name}</p>
+                            <p class="text-sm text-emerald-600 font-semibold">${formatMoney(subTotal)} <span class="text-slate-400 font-normal text-xs">(${formatMoney(item.price)}/ad)</span></p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button onclick="updateCartQty('${item.id}', -1)" class="w-10 h-10 rounded-lg bg-slate-100 hover:bg-slate-200 active:scale-95 flex items-center justify-center text-slate-800 font-bold">
+                                <i data-lucide="minus" class="w-5 h-5"></i>
+                            </button>
+                            <span class="w-8 text-center font-extrabold text-lg text-slate-900">${item.qty}</span>
+                            <button onclick="updateCartQty('${item.id}', 1)" class="w-10 h-10 rounded-lg bg-slate-100 hover:bg-slate-200 active:scale-95 flex items-center justify-center text-slate-800 font-bold">
+                                <i data-lucide="plus" class="w-5 h-5"></i>
+                            </button>
+                            <button onclick="removeFromCart('${item.id}')" class="w-10 h-10 rounded-lg bg-rose-50 hover:bg-rose-100 active:scale-95 flex items-center justify-center text-rose-600 ml-1">
+                                <i data-lucide="trash-2" class="w-5 h-5"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            totalQtyEl.textContent = `${totalQty} Adet`;
+            totalPriceEl.textContent = formatMoney(totalPrice);
+            completeBtn.disabled = false;
+            lucide.createIcons();
+        }
+
+        function completeOrder() {
+            if (state.cart.length === 0) return;
+
+            // Stoklardan düş
+            state.cart.forEach(item => {
+                const product = state.products.find(p => p.id === item.id);
+                if (product) {
+                    product.stock = Math.max(0, product.stock - item.qty);
+                }
+            });
+
+            const totalQty = state.cart.reduce((sum, i) => sum + i.qty, 0);
+            const totalPrice = state.cart.reduce((sum, i) => sum + (i.price * i.qty), 0);
+            const now = new Date();
+            const receiptNo = '#' + String(state.orders.length + 1).padStart(5, '0');
+
+            const newOrder = {
+                id: 'ord_' + Date.now(),
+                receiptNo: receiptNo,
+                date: now.toLocaleDateString('tr-TR') + ' ' + now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+                items: JSON.parse(JSON.stringify(state.cart)),
+                totalQty: totalQty,
+                totalPrice: totalPrice
+            };
+
+            state.orders.unshift(newOrder);
+            state.cart = [];
+            saveData();
+            refreshAllViews();
+            showReceipt(newOrder);
+            showToast(`Sipariş tamamlandı (${receiptNo})`);
+        }
+
+        // Fiş Önizleme Modalını Aç
+        function showReceipt(order) {
+            document.getElementById('rec-no').textContent = order.receiptNo;
+            document.getElementById('rec-date').textContent = order.date;
+            document.getElementById('rec-total-qty').textContent = order.totalQty;
+            document.getElementById('rec-total-price').textContent = formatMoney(order.totalPrice);
+
+            document.getElementById('rec-items').innerHTML = order.items.map(item => `
+                <tr>
+                    <td class="py-1 pr-1">${item.name}</td>
+                    <td class="py-1 text-center">${item.qty}</td>
+                    <td class="py-1 text-right">${formatMoney(item.price * item.qty)}</td>
+                </tr>
+            `).join('');
+
+            const modal = document.getElementById('receipt-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeReceiptModal() {
+            const modal = document.getElementById('receipt-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function viewOrderReceipt(orderId) {
+            const order = state.orders.find(o => o.id === orderId);
+            if (order) showReceipt(order);
+        }
+
+        // ==========================================
+        // 2. FATURA / STOK GİRİŞİ FONKSİYONLARI
+        // ==========================================
+        function setInvoiceMode(mode) {
+            state.invoiceMode = mode;
+            const existingBtn = document.getElementById('mode-existing');
+            const newBtn = document.getElementById('mode-new');
+            const existingFields = document.getElementById('inv-existing-fields');
+            const newFields = document.getElementById('inv-new-fields');
+
+            if (mode === 'existing') {
+                existingBtn.className = 'px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 text-white transition';
+                newBtn.className = 'px-4 py-2 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition';
+                existingFields.classList.remove('hidden');
+                newFields.classList.add('hidden');
+            } else {
+                newBtn.className = 'px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 text-white transition';
+                existingBtn.className = 'px-4 py-2 rounded-lg text-sm font-semibold text-slate-300 hover:text-white transition';
+                newFields.classList.remove('hidden');
+                existingFields.classList.add('hidden');
+            }
+        }
+
+        function renderInvoiceProductSelect() {
+            const select = document.getElementById('inv-product-select');
+            select.innerHTML = state.products.map(p =>
+                `<option value="${p.id}">${p.name} (Mevcut Stok: ${p.stock} - Satış: ${formatMoney(p.price)})</option>`
+            ).join('');
+        }
+
+        function handleInvoiceSubmit(e) {
+            e.preventDefault();
+            const invNo = document.getElementById('inv-no').value.trim();
+            const supplier = document.getElementById('inv-supplier').value.trim();
+            const date = document.getElementById('inv-date').value;
+            const qty = parseInt(document.getElementById('inv-qty').value, 10);
+            const cost = parseFloat(document.getElementById('inv-cost').value);
+
+            let productName = '';
+
+            if (state.invoiceMode === 'existing') {
+                const prodId = document.getElementById('inv-product-select').value;
+                const product = state.products.find(p => p.id === prodId);
+                if (!product) {
+                    showToast('Lütfen geçerli bir ürün seçin.', 'error');
+                    return;
+                }
+                product.stock += qty;
+                productName = product.name;
+            } else {
+                const name = document.getElementById('new-prod-name').value.trim();
+                const category = document.getElementById('new-prod-category').value.trim() || 'Genel';
+                const salePrice = parseFloat(document.getElementById('new-prod-sale-price').value);
+
+                if (!name || isNaN(salePrice)) {
+                    showToast('Yeni ürün adı ve satış fiyatını eksiksiz girin.', 'error');
+                    return;
+                }
+
+                const newProduct = {
+                    id: 'p_' + Date.now(),
+                    name: name,
+                    category: category,
+                    price: salePrice,
+                    stock: qty
+                };
+                state.products.push(newProduct);
+                productName = name;
+            }
+
+            state.invoices.unshift({
+                id: 'inv_' + Date.now(),
+                date: date,
+                invNo: invNo,
+                supplier: supplier,
+                productName: productName,
+                qty: qty,
+                cost: cost
+            });
+
+            saveData();
+            refreshAllViews();
+            document.getElementById('inv-qty').value = '';
+            document.getElementById('inv-cost').value = '';
+            document.getElementById('new-prod-name').value = '';
+            document.getElementById('new-prod-sale-price').value = '';
+            showToast(`Fatura kaydedildi! ${productName} stoğu +${qty} artırıldı.`);
+        }
+
+        function renderInvoiceHistory() {
+            const tbody = document.getElementById('invoice-history-tbody');
+            const badge = document.getElementById('invoice-count-badge');
+            badge.textContent = `${state.invoices.length} Kayıt`;
+
+            if (state.invoices.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="px-5 py-8 text-center text-slate-400">Henüz fatura girişi yapılmadı.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = state.invoices.map(inv => `
+                <tr class="hover:bg-slate-50">
+                    <td class="px-5 py-3.5 text-slate-600">${inv.date}</td>
+                    <td class="px-5 py-3.5 font-semibold text-slate-900">${inv.invNo}</td>
+                    <td class="px-5 py-3.5 text-slate-700">${inv.supplier}</td>
+                    <td class="px-5 py-3.5 font-medium text-slate-900">${inv.productName}</td>
+                    <td class="px-5 py-3.5 text-right font-bold text-emerald-600">+${inv.qty}</td>
+                    <td class="px-5 py-3.5 text-right text-slate-700">${formatMoney(inv.cost)}</td>
+                </tr>
+            `).join('');
+        }
+
+        // ==========================================
+        // 3. STOK DURUMU & GEÇMİŞ FONKSİYONLARI
+        // ==========================================
+        function updateStats() {
+            document.getElementById('stat-total-products').textContent = state.products.length;
+            const criticalCount = state.products.filter(p => p.stock <= 5).length;
+            document.getElementById('stat-critical-products').textContent = criticalCount;
+            document.getElementById('stat-total-orders').textContent = state.orders.length;
+        }
+
+        function renderStockTable() {
+            const tbody = document.getElementById('stock-table-tbody');
+            const query = document.getElementById('stock-search').value.trim().toLocaleLowerCase('tr-TR');
+
+            const filtered = state.products.filter(p =>
+                p.name.toLocaleLowerCase('tr-TR').includes(query) ||
+                p.category.toLocaleLowerCase('tr-TR').includes(query)
+            );
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="px-5 py-8 text-center text-slate-400">Eşleşen ürün bulunamadı.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(p => {
+                const isCritical = p.stock <= 5;
+                const badge = isCritical
+                    ? `<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700">Kritik Stok</span>`
+                    : `<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">Yeterli</span>`;
+
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="px-5 py-3.5 font-bold text-slate-900">${p.name}</td>
+                        <td class="px-5 py-3.5 text-slate-600">${p.category}</td>
+                        <td class="px-5 py-3.5 text-right font-semibold text-slate-900">${formatMoney(p.price)}</td>
+                        <td class="px-5 py-3.5 text-center font-extrabold text-lg ${isCritical ? 'text-rose-600' : 'text-slate-900'}">${p.stock}</td>
+                        <td class="px-5 py-3.5 text-center">${badge}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderOrdersHistory() {
+            const tbody = document.getElementById('orders-history-tbody');
+            if (state.orders.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="px-5 py-8 text-center text-slate-400">Henüz tamamlanmış sipariş yok.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = state.orders.map(order => {
+                const summary = order.items.map(i => `${i.qty}x ${i.name}`).join(', ');
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="px-5 py-3.5 font-bold text-slate-900">${order.receiptNo}</td>
+                        <td class="px-5 py-3.5 text-slate-600 text-sm">${order.date}</td>
+                        <td class="px-5 py-3.5 text-slate-700 text-sm max-w-xs truncate">${summary}</td>
+                        <td class="px-5 py-3.5 text-right font-bold text-emerald-600">${formatMoney(order.totalPrice)}</td>
+                        <td class="px-5 py-3.5 text-right">
+                            <button onclick="viewOrderReceipt('${order.id}')"
+                                class="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition">
+                                <i data-lucide="printer" class="w-4 h-4"></i>
+                                <span>Fiş Gör</span>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        // Başlangıçta çalıştır
+        window.onload = function() {
+            loadData();
+            // Bugünün tarihini fatura formuna otomatik doldur
+            document.getElementById('inv-date').valueAsDate = new Date();
+            refreshAllViews();
+        };
+    </script>
+</body>
+</html>
